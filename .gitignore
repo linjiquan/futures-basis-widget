@@ -1,6 +1,8 @@
 dist/
 build/
 android/build/
+wechat/project.private.config.json
+wechat/cloudfunctions/*/node_modules/
 *.exe
 *.apk
 *.jks

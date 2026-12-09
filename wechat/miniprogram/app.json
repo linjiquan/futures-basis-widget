@@ -1,0 +1,14 @@
+{
+  "pages": ["pages/index/index"],
+  "window": {
+    "navigationBarTitleText": "期货贴水看板",
+    "navigationBarBackgroundColor": "#F3F2F1",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F5F5F4",
+    "backgroundTextStyle": "dark"
+  },
+  "networkTimeout": {
+    "request": 5000
+  },
+  "sitemapLocation": "sitemap.json"
+}

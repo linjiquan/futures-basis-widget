@@ -1,0 +1,95 @@
+<view class="dashboard">
+  <view class="navigation-space" style="height: {{topInset}}px"></view>
+  <view class="toolbar">
+    <view class="brand">
+      <view class="signal {{signal}}"></view>
+      <text class="title">贴水看板</text>
+      <text class="author">by 桃囍耶耶</text>
+    </view>
+    <text class="meta" aria-label="{{meta}}">{{meta}}</text>
+    <view class="toolbar-actions">
+      <button class="toolbar-button" hover-class="pressed" bindtap="openSymbols">标的</button>
+      <button class="toolbar-button" hover-class="pressed" bindtap="manualRefresh" disabled="{{manualRefresh}}">
+        {{manualRefresh ? '刷新中' : '刷新'}}
+      </button>
+    </view>
+  </view>
+
+  <view class="table-row table-header">
+    <text class="column contract-column">合约</text>
+    <text class="column price-column">价格</text>
+    <text class="column change-column">涨跌幅</text>
+    <text class="column days-column">天数</text>
+    <text class="column basis-column">基差</text>
+    <text class="column annual-column">年化</text>
+  </view>
+
+  <scroll-view class="quote-scroll" scroll-y>
+    <view wx:if="{{!groups.length}}" class="empty">{{emptyText}}</view>
+    <block wx:for="{{groups}}" wx:key="code" wx:for-item="group">
+      <view class="table-row group-row" hover-class="group-pressed" bindtap="openDetails"
+        data-product="{{group.code}}" aria-role="button"
+        aria-label="{{group.name}} {{group.label}}，价格 {{group.priceText}}，涨跌幅 {{group.changeText}}，{{group.status}}">
+        <view class="column contract-column group-heading">
+          <text class="group-name">{{group.name}}</text>
+          <text class="group-code">{{group.label}}</text>
+        </view>
+        <text class="column price-column number emph">{{group.priceText}}</text>
+        <text class="column change-column number {{group.changeClass}}">{{group.changeText}}</text>
+        <text class="column group-status {{group.warning ? 'warn-text' : ''}}">{{group.status}}</text>
+      </view>
+      <view wx:for="{{group.rows}}" wx:key="code" wx:for-item="row" class="table-row contract-row"
+        hover-class="pressed" bindtap="openDetails" data-product="{{group.code}}" data-contract="{{row.code}}"
+        aria-role="button"
+        aria-label="{{row.code}}，价格 {{row.priceText}}，涨跌幅 {{row.changeText}}，天数 {{row.daysText}}，基差 {{row.basisText}}，年化 {{row.annualText}}">
+        <view class="column contract-column contract-heading">
+          <text class="code {{row.highlighted ? 'code-badge' : ''}}">{{row.code}}</text>
+          <view wx:if="{{row.warning}}" class="quote-warning"></view>
+        </view>
+        <text class="column price-column number">{{row.priceText}}</text>
+        <text class="column change-column number {{row.changeClass}}">{{row.changeText}}</text>
+        <view class="column days-column number {{row.estimated ? 'warn-text' : ''}}">{{row.daysText}}</view>
+        <text class="column basis-column number emph">{{row.basisText}}</text>
+        <view class="column annual-column number annual-stack">
+          <text class="emph">{{row.annualText}}</text>
+          <text wx:if="{{row.nearDelivery}}" class="delivery-label">临近交割</text>
+        </view>
+      </view>
+    </block>
+  </scroll-view>
+</view>
+
+<view wx:if="{{modal}}" class="modal-backdrop" bindtap="closeModal">
+  <view class="dialog" catchtap="keepModalOpen" aria-role="dialog">
+    <block wx:if="{{modal === 'symbols'}}">
+      <view class="dialog-title">显示标的</view>
+      <view class="symbol-list">
+        <button wx:for="{{symbolChoices}}" wx:key="code" class="symbol-option"
+          hover-class="pressed" bindtap="toggleSymbol" data-code="{{item.code}}"
+          aria-label="{{item.name}} {{item.code}} {{item.checked ? '已选中' : '未选中'}}">
+          <text>{{item.name}} ({{item.code}})</text>
+          <view class="check-box {{item.checked ? 'checked' : ''}}">
+            <view wx:if="{{item.checked}}" class="check-mark"></view>
+          </view>
+        </button>
+      </view>
+      <view class="dialog-actions">
+        <button class="dialog-button restore" hover-class="pressed" bindtap="restoreSymbols">恢复默认</button>
+        <button class="dialog-button" hover-class="pressed" bindtap="closeModal">取消</button>
+        <button class="dialog-button confirm" hover-class="pressed" bindtap="confirmSymbols">确定</button>
+      </view>
+    </block>
+    <block wx:else>
+      <view class="dialog-title">{{detailTitle}}</view>
+      <scroll-view class="details-scroll" scroll-y style="height: {{detailHeight}}px">
+        <view wx:for="{{detailItems}}" wx:key="label" class="detail-row">
+          <text class="detail-label">{{item.label}}</text>
+          <text class="detail-value" selectable>{{item.value}}</text>
+        </view>
+      </scroll-view>
+      <view class="dialog-actions">
+        <button class="dialog-button confirm" hover-class="pressed" bindtap="closeModal">关闭</button>
+      </view>
+    </block>
+  </view>
+</view>

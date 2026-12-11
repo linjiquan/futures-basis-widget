@@ -1,4 +1,4 @@
-# 期货贴水看板（Windows / Android / 微信小程序）
+# 期货贴水看板（Windows / macOS / Android / 微信小程序）
 
 一款超轻量的原生期货贴水看板（Windows 单文件仅约 **234 KB**，Android 原生安装包仅约 **198 KB**），用于实时监控 **上证50（IH）**、**沪深300（IF）**、**中证500（IC）**、**中证1000（IM）** 股指期货贴水以及 **铁矿石（I）**、**豆粕（M，价格与基差按整数展示）** 跨期贴水。
 
@@ -24,6 +24,10 @@
 1. 前往本仓库右侧的 **[Releases](../../releases/latest)** 页面，下载 `贴水看板.exe`。
 2. 直接双击运行即可（支持 Windows 10 / Windows 11 64 位系统，无需安装 Python 或其他软件）。
    > 若首次运行弹出 Windows Defender SmartScreen「Windows 已保护你的电脑」提示，点击 **「更多信息」→「仍要运行」** 即可（因个人开源程序未购买商业代码签名证书）。
+
+### macOS 桌面版
+
+在仓库根目录运行 `bash macos/build.sh`，生成通用的 `dist/期货贴水看板.app`，支持 macOS 12 及以上的 Apple Silicon 和 Intel Mac。窗口可置顶、拖到屏幕左／右／顶吸附，并在鼠标移开时收起。通过菜单栏图标可显示或隐藏窗口、切换标的和调整透明度。详见 [macOS 版说明](./macos/README.md)。
 
 ### Android 手机版（APK）
 1. 下载 `贴水看板.apk`（约 **198 KB**，支持 Android 7.0+，仅申请联网权限 `INTERNET`）并发送至手机直接点击安装。
@@ -121,6 +125,7 @@ futures-basis-widget/
 │   ├── AndroidManifest.xml
 │   ├── res/                       # 多分辨率应用图标与网络安全配置
 │   └── build_apk.sh               # 调用 aapt2 / javac / d8 / zipalign / apksigner 打包签名
+├── macos/                 # 原生 macOS 菜单栏看板与打包脚本
 ├── wechat/                # 原生微信小程序与可选的行情云函数
 ├── LICENSE                # MIT 开源协议
 └── README.md

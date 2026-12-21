@@ -12,3 +12,7 @@ wechat/cloudfunctions/*/node_modules/
 .vs/
 bin/
 obj/
+
+# 工具生成的临时目录与工程文件，与代码无关
+.workbuddy/
+.wbapp_*.genie

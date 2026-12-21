@@ -1,6 +1,6 @@
-# 期货贴水看板 · macOS
+# 个人关注行情 · macOS
 
-原生菜单栏看板，支持 macOS 12 及以上。保留 Windows 版六列表格、涨跌配色、合约高亮以及 IC／IM／铁矿石的默认标的。支持 IH、IF、IC、IM 股指期货及铁矿石、豆粕跨期贴水。
+原生菜单栏行情看板，支持 macOS 12 及以上。顶部分「期货贴水」「ETF期权」两个 Table 页面切换；保留 Windows 版六列表格、涨跌配色、合约高亮以及 IC／IM／铁矿石的默认标的。期货贴水页面支持 IH、IF、IC、IM 四个股指品种与铁矿石、豆粕两个商品品种。
 
 ## 构建与打开
 
@@ -8,7 +8,7 @@
 
 ```bash
 bash macos/build.sh
-open 'dist/期货贴水看板.app'
+open 'dist/个人关注行情.app'
 ```
 
 默认生成包含 `arm64` 和 `x86_64` 的通用 `.app`。只打包当前 Mac 的架构可运行 `bash macos/build.sh --native`。打包产物使用本地临时签名。

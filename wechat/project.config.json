@@ -1,7 +1,7 @@
 {
   "description": "期货贴水看板微信小程序",
   "projectname": "期货贴水看板",
-  "appid": "touristappid",
+  "appid": "wx9abb640bceb8bc7f",
   "compileType": "miniprogram",
   "miniprogramRoot": "miniprogram/",
   "cloudfunctionRoot": "cloudfunctions/",
@@ -9,6 +9,7 @@
     "urlCheck": true,
     "es6": true,
     "postcss": true,
-    "minified": true
+    "minified": true,
+    "minifyWXML": true
   }
 }

@@ -1,302 +1,308 @@
-const PRODUCTS = [
-  { code: 'IH', name: '上证50' },
-  { code: 'IF', name: '沪深300' },
-  { code: 'IC', name: '中证500' },
-  { code: 'IM', name: '中证1000' },
-  { code: 'I', name: '铁矿石' },
-  { code: 'M', name: '豆粕' }
-];
-const DEFAULT_SYMBOLS = ['IC', 'IM', 'I'];
-const SELECTION_KEY = 'futures-basis/selected-symbols';
-const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
-const RETRY_MS = 15000;
+const { createBoard } = require('../../lib/quoteBoard');
+const { createOptionChain } = require('../../lib/optionChain');
 
-function normalizeSelection(selection) {
-  if (!Array.isArray(selection)) return DEFAULT_SYMBOLS.slice();
-  const selected = PRODUCTS.filter(product => selection.includes(product.code)).map(product => product.code);
-  return selected.length ? selected : DEFAULT_SYMBOLS.slice();
+function percentWidths(columns) {
+  const total = columns.reduce((sum, column) => sum + column.width, 0) || 1;
+  return columns.map(column => Math.round(column.width / total * 10000) / 100);
 }
 
-function loadSelection() {
-  try {
-    return normalizeSelection(wx.getStorageSync(SELECTION_KEY));
-  } catch (error) {
-    return DEFAULT_SYMBOLS.slice();
-  }
-}
-
-function saveSelection(selected) {
-  try {
-    wx.setStorageSync(SELECTION_KEY, selected);
-  } catch (error) {
-    // The current session can still use the selection when local storage is full.
-  }
-}
-
-function numeric(value) {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-function numberText(value, digits, signed = false, suffix = '') {
-  if (!numeric(value)) return '—';
-  const factor = Math.pow(10, digits);
-  const units = Math.abs(value) * factor;
-  const rounded = Math.round(units + units * Number.EPSILON) / factor;
-  const sign = rounded === 0 ? '' : (value < 0 ? '-' : (signed ? '+' : ''));
-  return sign + rounded.toFixed(digits) + suffix;
-}
-
-function shanghaiTimestamp(stamp) {
-  return numeric(stamp) && stamp > 0
-    ? new Date(stamp + SHANGHAI_OFFSET_MS).toISOString().slice(0, 19).replace('T', ' ')
-    : '';
-}
-
-function changeStyle(changePct) {
-  if (!numeric(changePct) || Math.abs(changePct) < 1e-9) return '';
-  return changePct > 0 ? 'rise' : 'fall';
-}
-
-function priceDigits(product) {
-  if (product === 'I') return 1;
-  if (product === 'M') return 0;
-  return 2;
-}
-
-function renderGroup(group) {
-  const digits = priceDigits(group.code);
-  const label = group.referenceCode || group.code;
-  const timestamp = shanghaiTimestamp(group.stamp);
+function renderCell(cell, width, align, key) {
   return {
-    code: group.code,
-    name: group.name,
-    label,
-    priceText: numberText(group.price, digits),
-    changeText: numberText(group.changePct, 2, true, '%'),
-    changeClass: changeStyle(group.changePct),
-    status: group.warning ? (group.status || '暂无报价') : (timestamp.slice(11) || group.status || ''),
-    warning: !!group.warning,
-    rows: (group.rows || []).map((row, index) => ({
-      code: row.code,
-      highlighted: row.highlightCode === undefined ? (digits === 2 && index === 0) : row.highlightCode,
-      warning: !!row.stale || !numeric(row.price),
-      priceText: numberText(row.price, digits === 2 ? 1 : digits),
-      changeText: numberText(row.changePct, 2, true, '%'),
-      changeClass: changeStyle(row.changePct),
-      daysText: numeric(row.days) ? String(row.days) : '—',
-      estimated: !!row.estimated,
-      basisText: numberText(row.basis, digits, true),
-      annualText: numberText(row.annual, 2, true, '%'),
-      nearDelivery: !!row.nearDelivery
-    }))
+    key,
+    text: cell.text,
+    tone: cell.tone,
+    strong: !!cell.strong,
+    small: !!cell.small,
+    badge: !!cell.badge,
+    dot: !!cell.dot,
+    note: cell.note || '',
+    noteTone: cell.noteTone || 'warn',
+    width: Math.round(width * 100) / 100,
+    align
   };
 }
 
-function groupDetails(group, row) {
-  const quote = row || group;
-  const digits = priceDigits(group.code);
-  const items = [];
-
-  if (quote.status) items.push({ label: '状态', value: quote.status });
-  items.push({ label: '价格', value: numberText(quote.price, row && digits === 2 ? 1 : digits) });
-  items.push({ label: '涨跌额', value: numberText(quote.change, group.code === 'M' ? 0 : 2, true) });
-  items.push({ label: '涨跌幅', value: numberText(quote.changePct, 2, true, '%') });
-  if (quote.tradeDate) items.push({ label: '交易日', value: quote.tradeDate });
-  if (quote.source) items.push({ label: '报价来源', value: quote.source });
-  if (quote.stamp) items.push({ label: '报价时间', value: shanghaiTimestamp(quote.stamp) });
-
-  if (row) {
-    const commodity = group.code === 'I' || group.code === 'M';
-    items.push({ label: '基差', value: numberText(row.basis, digits, true) });
-    items.push({ label: '年化贴水', value: numberText(row.annual, 2, true, '%') });
-    if (numeric(row.basis) && numeric(row.referencePrice) && row.referencePrice > 0) {
-      items.push({ label: '贴水率', value: numberText(row.basis / row.referencePrice * 100, 2, true, '%') });
-    }
-    if (row.expiry) {
-      items.push({
-        label: commodity ? '个人持仓截止日' : '交割日',
-        value: row.expiry + (row.estimated ? '（预估）' : '')
-      });
-    }
-    if (numeric(row.referencePrice)) {
-      items.push({
-        label: commodity ? '配对近月' : '配对现货',
-        value: [row.referenceCode, numberText(row.referencePrice, digits), row.referenceSource,
-          shanghaiTimestamp(row.referenceStamp)].filter(Boolean).join(' · ')
-      });
-    }
-    if (row.referenceExpiry) items.push({ label: '近月持仓截止日', value: row.referenceExpiry });
-  }
-
-  return items;
-}
-
-function choices(selected) {
-  return PRODUCTS.map(product => ({
-    code: product.code,
-    name: product.name,
-    checked: selected.includes(product.code)
+// 把 section 折算成可直接渲染的视图：列宽按比例、组头按 span 合并列宽
+function buildView(section) {
+  const widths = percentWidths(section.columns);
+  const columns = section.columns.map((column, index) => ({
+    title: column.title,
+    width: widths[index],
+    align: index === 0 ? 'left' : 'right'
   }));
+
+  const groups = section.groups.map(group => {
+    const cells = [];
+    let index = 1;
+    for (const cell of group.cells) {
+      const span = Math.max(1, cell.span || 1);
+      const end = Math.min(widths.length, index + span);
+      let width = 0;
+      for (let i = index; i < end; i++) width += widths[i];
+      index = end;
+      cells.push(renderCell(cell, width, 'right', group.id + '-head-' + cells.length));
+    }
+    return {
+      id: group.id,
+      name: group.name,
+      subtitle: group.subtitle || '',
+      cells,
+      rows: group.rows.map(row => ({
+        id: row.id,
+        cells: row.cells.map((cell, i) => renderCell(cell, widths[i], i === 0 ? 'left' : 'right', row.id + '-' + i))
+      }))
+    };
+  });
+
+  return { columns, restColumns: columns.slice(1), groups };
 }
 
 Page({
   data: {
-    groups: [],
-    meta: '连接中',
-    signal: 'idle',
-    emptyText: '正在读取实时贴水行情…',
-    manualRefresh: false,
     topInset: 0,
+    tabs: [],
+    activeTitle: '',
+    columns: [],
+    restColumns: [],
+    groups: [],
+    statusText: '连接中',
+    statusLevel: 'idle',
+    emptyText: '正在读取行情…',
+    manualRefresh: false,
     modal: '',
-    symbolChoices: [],
+    facets: [],
+    facetWarning: false,
     detailTitle: '',
     detailItems: [],
     detailHeight: 0
   },
 
   onLoad() {
+    const storage = {
+      get: key => wx.getStorageSync(key),
+      set: (key, value) => wx.setStorageSync(key, value)
+    };
     this._engine = getApp().getEngine();
-    this._selected = loadSelection();
-    this._revision = 0;
-    // Keep the original full-width toolbar clear of the Mini Program capsule.
-    const capsule = typeof wx.getMenuButtonBoundingClientRect === 'function' ? wx.getMenuButtonBoundingClientRect() : null;
+    this._board = createBoard({
+      engine: this._engine,
+      chain: createOptionChain(wx),
+      storage
+    });
+    this._activeId = 'futures';
+    this._sections = this._board.sections();
+
+    // 标题栏要避开小程序胶囊按钮
+    const capsule = typeof wx.getMenuButtonBoundingClientRect === 'function'
+      ? wx.getMenuButtonBoundingClientRect() : null;
     const windowInfo = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
     const topInset = capsule && capsule.bottom > 0 ? capsule.bottom + 4 : (windowInfo.statusBarHeight || 0) + 36;
     this._detailLimit = Math.floor((windowInfo.windowHeight || 600) * 0.55);
     this.setData({ topInset });
+    this.render();
   },
 
   onShow() {
     this._visible = true;
-    this.renderSnapshot(this._engine.snapshot(this._selected, Date.now()));
-    this.refresh(false);
+    this.render();
+    this.refreshFutures(false);
+    this.refreshOptions();
   },
 
   onHide() {
     this._visible = false;
-    this._queued = false;
-    this.clearRefreshTimer();
+    this.clearTimers();
     if (this.data.manualRefresh) this.setData({ manualRefresh: false });
   },
 
   onUnload() {
     this._visible = false;
-    this._queued = false;
-    this.clearRefreshTimer();
+    this.clearTimers();
   },
 
-  clearRefreshTimer() {
-    clearTimeout(this._timer);
-    this._timer = null;
+  clearTimers() {
+    clearTimeout(this._futuresTimer);
+    clearTimeout(this._optionsTimer);
+    this._futuresTimer = null;
+    this._optionsTimer = null;
   },
 
-  renderSnapshot(snapshot) {
-    if (!snapshot) return;
-    this._model = snapshot;
-    const date = snapshot.tradeDate || shanghaiTimestamp(snapshot.asOf).slice(0, 10);
-    const meta = [date && date.slice(5), snapshot.mode].filter(Boolean).join(' · ');
-    const live = typeof snapshot.isLive === 'boolean' ? snapshot.isLive : /^(盘中|日盘|夜盘)$/.test(snapshot.mode);
+  emptyText(section) {
+    if (section.status.level === 'error') return section.status.text;
+    if (section.status.level === 'idle') return '正在读取' + section.title + '行情…';
+    return '该页面暂无标的，可在设置中选择';
+  },
+
+  render() {
+    const sections = this._board.sections();
+    this._sections = sections;
+    const active = sections.find(section => section.id === this._activeId) || sections[0];
+    if (!active) return;
+    this._activeSection = active;
+    const view = buildView(active);
     this.setData({
-      groups: (snapshot.groups || []).map(renderGroup),
-      meta: meta || '连接中',
-      signal: snapshot.hasError ? 'warn' : (live ? 'live' : 'idle'),
-      emptyText: snapshot.hasError ? '暂无有效报价' : '正在读取实时贴水行情…'
+      tabs: sections.map(section => ({
+        id: section.id,
+        title: section.title,
+        active: section.id === active.id
+      })),
+      activeTitle: active.title,
+      columns: view.columns,
+      restColumns: view.restColumns,
+      groups: view.groups,
+      statusText: active.status.text,
+      statusLevel: active.status.level,
+      emptyText: this.emptyText(active)
     });
   },
 
-  refresh(force) {
-    if (!this._visible) return;
-    this.clearRefreshTimer();
-    if (force && !this.data.manualRefresh) this.setData({ manualRefresh: true });
-    if (this._request) {
-      if (this._request.revision !== this._revision || (force && !this._request.force)) this._queued = true;
-      return;
-    }
+  switchTab(event) {
+    const id = event.currentTarget.dataset.id;
+    if (!id || id === this._activeId) return;
+    this._activeId = id;
+    this.render();
+  },
 
-    const request = { revision: this._revision, force };
-    const selected = this._selected.slice();
-    this._request = request;
-    let wait = RETRY_MS;
-    Promise.resolve()
-      .then(() => this._engine.refresh(selected, Date.now(), force))
-      .then(snapshot => {
-        if (this._visible && request.revision === this._revision) this.renderSnapshot(snapshot);
-        if (snapshot && numeric(snapshot.nextRefreshMs)) wait = snapshot.nextRefreshMs;
-      })
-      .catch(() => {
-        if (this._visible && request.revision === this._revision) {
-          this.renderSnapshot(this._engine.snapshot(selected, Date.now()));
-          this.setData({ signal: 'warn', emptyText: '行情暂未取得，点击刷新重试' });
-        }
-      })
-      .finally(() => {
-        this._request = null;
+  refreshFutures(force) {
+    if (!this._visible) return;
+    clearTimeout(this._futuresTimer);
+    this._futuresTimer = null;
+    this._board.refreshFutures(force)
+      .then(() => this.render())
+      .catch(() => this.render())
+      .then(() => {
         if (!this._visible) return;
-        if (this._queued) {
-          this._queued = false;
-          this.refresh(true);
-          return;
-        }
-        if (this.data.manualRefresh) this.setData({ manualRefresh: false });
-        this._timer = setTimeout(() => this.refresh(false), Math.max(500, wait));
+        this._futuresTimer = setTimeout(
+          () => this.refreshFutures(false),
+          this._board.nextFuturesDelay()
+        );
+      });
+  },
+
+  refreshOptions() {
+    if (!this._visible) return;
+    clearTimeout(this._optionsTimer);
+    this._optionsTimer = null;
+    this._board.refreshOptions()
+      .then(() => this.render())
+      .catch(() => this.render())
+      .then(() => {
+        if (!this._visible) return;
+        this._optionsTimer = setTimeout(() => this.refreshOptions(), this._board.optionsInterval);
       });
   },
 
   manualRefresh() {
-    this.refresh(true);
+    if (this.data.manualRefresh) return;
+    this.setData({ manualRefresh: true });
+    this.clearTimers();
+    Promise.all([
+      this._board.refreshFutures(true),
+      this._board.refreshOptions()
+    ])
+      .catch(() => null)
+      .then(() => {
+        this.render();
+        this.setData({ manualRefresh: false });
+        if (!this._visible) return;
+        this._futuresTimer = setTimeout(
+          () => this.refreshFutures(false),
+          this._board.nextFuturesDelay()
+        );
+        this._optionsTimer = setTimeout(() => this.refreshOptions(), this._board.optionsInterval);
+      });
   },
 
-  openSymbols() {
-    this._draft = this._selected.slice();
-    this.setData({ modal: 'symbols', symbolChoices: choices(this._draft) });
+  // MARK: - 设置弹层（完全由 section.facets 驱动）
+
+  facetView(section) {
+    return section.facets.map(facet => ({
+      id: facet.id,
+      title: facet.title,
+      kind: facet.kind,
+      options: facet.options.map(option => ({
+        id: option.id,
+        title: option.title,
+        checked: (this._draft[facet.id] || []).indexOf(option.id) >= 0
+      }))
+    }));
   },
 
-  toggleSymbol(event) {
-    const code = event.currentTarget.dataset.code;
-    const index = this._draft.indexOf(code);
+  openSettings() {
+    const section = this._activeSection;
+    if (!section || !section.facets.length) return;
+    const draft = {};
+    for (const facet of section.facets) {
+      draft[facet.id] = facet.options.filter(option => option.selected).map(option => option.id);
+    }
+    this._draft = draft;
+    this.setData({
+      modal: 'settings',
+      facets: this.facetView(section),
+      facetWarning: false
+    });
+  },
+
+  toggleFacet(event) {
+    const { facet, value } = event.currentTarget.dataset;
+    const values = (this._draft[facet] || []).slice();
+    const index = values.indexOf(value);
     if (index >= 0) {
-      if (this._draft.length === 1) {
-        wx.showToast({ title: '至少保留 1 个显示标的', icon: 'none' });
+      if (values.length === 1) {
+        this.setData({ facetWarning: true });
         return;
       }
-      this._draft.splice(index, 1);
+      values.splice(index, 1);
     } else {
-      this._draft.push(code);
+      values.push(value);
     }
-    this.setData({ symbolChoices: choices(this._draft) });
+    this._draft[facet] = values;
+    this.setData({ facets: this.facetView(this._activeSection), facetWarning: false });
   },
 
-  confirmSymbols() {
-    this.applySymbols(this._draft);
+  selectFacet(event) {
+    const { facet, value } = event.currentTarget.dataset;
+    this._draft[facet] = [value];
+    this.setData({ facets: this.facetView(this._activeSection), facetWarning: false });
   },
 
-  restoreSymbols() {
-    this.applySymbols(DEFAULT_SYMBOLS);
+  applySettings() {
+    const section = this._activeSection;
+    const multi = (section.facets || []).filter(facet => facet.kind === 'multi');
+    for (const facet of multi) {
+      if (!(this._draft[facet.id] || []).length) {
+        this.setData({ facetWarning: true });
+        return;
+      }
+    }
+    this._board.applyFacets(section.id, this._draft);
+    this.setData({ modal: '' });
+    // 先用缓存按新设置即时重建，行情随后补上
+    this.render();
+    this.refreshFutures(true);
+    this.refreshOptions();
   },
 
-  applySymbols(selection) {
-    this.closeModal();
-    const next = normalizeSelection(selection);
-    if (next.join(',') === this._selected.join(',')) return;
-    this._selected = next;
-    this._revision++;
-    saveSelection(next);
-    this.renderSnapshot(this._engine.snapshot(next, Date.now()));
-    this.refresh(true);
+  resetFacets() {
+    this._board.resetFacets(this._activeSection.id);
+    this.setData({ modal: '' });
+    this.render();
+    this.refreshFutures(true);
+    this.refreshOptions();
   },
 
   openDetails(event) {
-    const { product, contract } = event.currentTarget.dataset;
-    const groups = this._model ? this._model.groups || [] : [];
-    const group = groups.find(item => item.code === product);
+    const { group: groupId, row: rowId } = event.currentTarget.dataset;
+    const section = this._activeSection;
+    if (!section || !rowId) return;
+    const group = section.groups.find(item => item.id === groupId);
     if (!group) return;
-    const row = contract && (group.rows || []).find(item => item.code === contract);
-    const detailItems = groupDetails(group, row);
+    const row = group.rows.find(item => item.id === rowId);
+    if (!row || !row.detail.length) return;
     this.setData({
       modal: 'details',
-      detailTitle: row ? group.name + ' · ' + row.code : group.name + ' ' + (group.referenceCode || group.code),
-      detailItems,
-      detailHeight: Math.min(this._detailLimit, detailItems.length * 37 + (row && row.referencePrice ? 18 : 0))
+      detailTitle: group.name + ' · ' + (row.cells[0] ? row.cells[0].text : row.id),
+      detailItems: row.detail,
+      detailHeight: Math.min(this._detailLimit, row.detail.length * 37)
     });
   },
 

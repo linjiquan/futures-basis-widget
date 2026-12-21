@@ -113,6 +113,40 @@ test('direct mode recovers the same-day close if Sina and CFFEX files are unavai
   assert.equal(item.stale, false);
 });
 
+test('non-trading day reuses the last trading day close via the backup feed', async () => {
+  const tradingDay = '2026-12-18';
+  const now = localTime('2026-12-20', '09:00:00');
+  const close = localTime(tradingDay, '15:00:00');
+  const engine = makeEngine({
+    indexClose: async (symbol, date) => {
+      assert.equal(symbol, 'sh000852');
+      assert.equal(date, tradingDay);
+      return quote(6130.16, 6210, close, '腾讯日线');
+    },
+    sina: async () => ({}),
+    futuresCloses: async () => ({}),
+    eastMoney: async (market, symbols, closeDay) => {
+      assert.equal(market, 'CFFEX');
+      assert.equal(closeDay, tradingDay);
+      assert.ok(symbols.includes('IM2701'));
+      return {
+        quotes: Object.fromEntries(symbols.map((code) => [
+          code, quote(6091, 6150, close, '东方财富收盘快照')
+        ]))
+      };
+    }
+  });
+
+  const view = await engine.refresh(['IM'], now);
+  const group = view.groups.find((item) => item.code === 'IM');
+  assert.equal(group.price, 6130.16);
+  const item = contract(view, 'IM', 'IM2701');
+  assert.equal(item.price, 6091);
+  assert.equal(item.stale, false);
+  assert.ok(Math.abs(item.basis - 39.16) < 1e-9);
+  assert.ok(item.annual > 0);
+});
+
 test('DCE night rows pair 1/5/9 contracts and use holding deadlines for annualization', async () => {
   const night = '2026-12-09';
   const now = localTime(night, '21:15:00');

@@ -144,6 +144,7 @@ final class DockController: NSObject {
         } else {
             applyFrame(frame)
         }
+        refreshContentDisplay()
     }
 
     func teardown() {
@@ -273,7 +274,15 @@ final class DockController: NSObject {
                 window.animator().alphaValue = opacity
             }
         }
+        refreshContentDisplay()
         updateTimer()
+    }
+
+    private func refreshContentDisplay() {
+        guard let content = window.contentView else { return }
+        content.needsLayout = true
+        content.needsDisplay = true
+        window.displayIfNeeded()
     }
 
     private func updateTimer() {
@@ -423,7 +432,7 @@ private final class DockPeekHandle: NSView {
         super.init(frame: frameRect)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("展开期货贴水看板")
+        setAccessibilityLabel("展开个人关注行情")
     }
 
     @available(*, unavailable)

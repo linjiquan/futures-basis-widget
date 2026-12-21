@@ -11,7 +11,7 @@ esac
 
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/futures-basis-macos.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
-bundle="$scratch/期货贴水看板.app"
+bundle="$scratch/个人关注行情.app"
 contents="$bundle/Contents"
 resources="$contents/Resources"
 executable="$contents/MacOS/FuturesBasisWidget"
@@ -41,7 +41,7 @@ fi
 codesign --force --sign - --timestamp=none "$bundle"
 codesign --verify --strict "$bundle"
 
-output="$repo_dir/dist/期货贴水看板.app"
+output="$repo_dir/dist/个人关注行情.app"
 mkdir -p "$repo_dir/dist"
 rm -rf "$output"
 mv "$bundle" "$output"

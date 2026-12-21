@@ -1,0 +1,6 @@
+/* 全局基础样式：页面级样式可覆盖 */
+page {
+  background: #f5f5f4;
+  color: #1f2937;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+}

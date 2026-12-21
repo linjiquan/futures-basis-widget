@@ -1,58 +1,63 @@
 <view class="dashboard">
   <view class="navigation-space" style="height: {{topInset}}px"></view>
+
   <view class="toolbar">
     <view class="brand">
-      <view class="signal {{signal}}"></view>
-      <text class="title">贴水看板</text>
-      <text class="author">by 桃囍耶耶</text>
+      <view class="signal {{statusLevel}}"></view>
+      <text class="title">个人关注行情</text>
+      <text class="author">by Brant</text>
     </view>
-    <text class="meta" aria-label="{{meta}}">{{meta}}</text>
+    <text class="meta">{{statusText}}</text>
     <view class="toolbar-actions">
-      <button class="toolbar-button" hover-class="pressed" bindtap="openSymbols">标的</button>
       <button class="toolbar-button" hover-class="pressed" bindtap="manualRefresh" disabled="{{manualRefresh}}">
         {{manualRefresh ? '刷新中' : '刷新'}}
       </button>
     </view>
   </view>
 
+  <view class="tabs">
+    <view wx:for="{{tabs}}" wx:key="id" class="tab {{item.active ? 'active' : ''}}"
+      hover-class="tab-pressed" bindtap="switchTab" data-id="{{item.id}}">
+      {{item.title}}
+    </view>
+  </view>
+
   <view class="table-row table-header">
-    <text class="column contract-column">合约</text>
-    <text class="column price-column">价格</text>
-    <text class="column change-column">涨跌幅</text>
-    <text class="column days-column">天数</text>
-    <text class="column basis-column">基差</text>
-    <text class="column annual-column">年化</text>
+    <view class="column align-left first-column" style="width: {{columns.length ? columns[0].width : 24}}%">
+      <text class="column-title">{{columns.length ? columns[0].title : '代码'}}</text>
+      <view class="gear" hover-class="gear-pressed" bindtap="openSettings"
+        aria-role="button" aria-label="显示设置">⋯</view>
+    </view>
+    <text wx:for="{{restColumns}}" wx:key="title"
+      class="column column-title align-right" style="width: {{item.width}}%">{{item.title}}</text>
   </view>
 
   <scroll-view class="quote-scroll" scroll-y>
     <view wx:if="{{!groups.length}}" class="empty">{{emptyText}}</view>
-    <block wx:for="{{groups}}" wx:key="code" wx:for-item="group">
-      <view class="table-row group-row" hover-class="group-pressed" bindtap="openDetails"
-        data-product="{{group.code}}" aria-role="button"
-        aria-label="{{group.name}} {{group.label}}，价格 {{group.priceText}}，涨跌幅 {{group.changeText}}，{{group.status}}">
-        <view class="column contract-column group-heading">
+
+    <block wx:for="{{groups}}" wx:key="id" wx:for-item="group">
+      <view class="table-row group-row">
+        <view class="column align-left first-column group-heading" style="width: {{columns[0].width}}%">
           <text class="group-name">{{group.name}}</text>
-          <text class="group-code">{{group.label}}</text>
+          <text wx:if="{{group.subtitle}}" class="group-code">{{group.subtitle}}</text>
         </view>
-        <text class="column price-column number emph">{{group.priceText}}</text>
-        <text class="column change-column number {{group.changeClass}}">{{group.changeText}}</text>
-        <text class="column group-status {{group.warning ? 'warn-text' : ''}}">{{group.status}}</text>
+        <view wx:for="{{group.cells}}" wx:key="key" wx:for-item="cell"
+          class="column align-right" style="width: {{cell.width}}%">
+          <text class="cell-text small tone-{{cell.tone}}">{{cell.text}}</text>
+        </view>
       </view>
-      <view wx:for="{{group.rows}}" wx:key="code" wx:for-item="row" class="table-row contract-row"
-        hover-class="pressed" bindtap="openDetails" data-product="{{group.code}}" data-contract="{{row.code}}"
-        aria-role="button"
-        aria-label="{{row.code}}，价格 {{row.priceText}}，涨跌幅 {{row.changeText}}，天数 {{row.daysText}}，基差 {{row.basisText}}，年化 {{row.annualText}}">
-        <view class="column contract-column contract-heading">
-          <text class="code {{row.highlighted ? 'code-badge' : ''}}">{{row.code}}</text>
-          <view wx:if="{{row.warning}}" class="quote-warning"></view>
-        </view>
-        <text class="column price-column number">{{row.priceText}}</text>
-        <text class="column change-column number {{row.changeClass}}">{{row.changeText}}</text>
-        <view class="column days-column number {{row.estimated ? 'warn-text' : ''}}">{{row.daysText}}</view>
-        <text class="column basis-column number emph">{{row.basisText}}</text>
-        <view class="column annual-column number annual-stack">
-          <text class="emph">{{row.annualText}}</text>
-          <text wx:if="{{row.nearDelivery}}" class="delivery-label">临近交割</text>
+
+      <view wx:for="{{group.rows}}" wx:key="id" wx:for-item="row" class="table-row contract-row"
+        hover-class="pressed" bindtap="openDetails" data-group="{{group.id}}" data-row="{{row.id}}"
+        aria-role="button">
+        <view wx:for="{{row.cells}}" wx:key="key" wx:for-item="cell"
+          class="column align-{{cell.align}} {{index === 0 ? 'first-cell' : ''}}" style="width: {{cell.width}}%">
+          <view class="cell-line">
+            <text wx:if="{{cell.badge}}" class="code-badge">{{cell.text}}</text>
+            <text wx:else class="cell-text tone-{{cell.tone}} {{cell.strong ? 'emph' : ''}} {{cell.small ? 'small' : ''}}">{{cell.text}}</text>
+            <view wx:if="{{cell.dot}}" class="quote-warning"></view>
+          </view>
+          <text wx:if="{{cell.note}}" class="cell-note tone-{{cell.noteTone}}">{{cell.note}}</text>
         </view>
       </view>
     </block>
@@ -61,22 +66,32 @@
 
 <view wx:if="{{modal}}" class="modal-backdrop" bindtap="closeModal">
   <view class="dialog" catchtap="keepModalOpen" aria-role="dialog">
-    <block wx:if="{{modal === 'symbols'}}">
-      <view class="dialog-title">显示标的</view>
-      <view class="symbol-list">
-        <button wx:for="{{symbolChoices}}" wx:key="code" class="symbol-option"
-          hover-class="pressed" bindtap="toggleSymbol" data-code="{{item.code}}"
-          aria-label="{{item.name}} {{item.code}} {{item.checked ? '已选中' : '未选中'}}">
-          <text>{{item.name}} ({{item.code}})</text>
-          <view class="check-box {{item.checked ? 'checked' : ''}}">
-            <view wx:if="{{item.checked}}" class="check-mark"></view>
+    <block wx:if="{{modal === 'settings'}}">
+      <view class="dialog-title">{{activeTitle}} · 显示设置</view>
+      <scroll-view class="facet-scroll" scroll-y>
+        <view wx:for="{{facets}}" wx:key="id" wx:for-item="facet" class="facet">
+          <view class="facet-title">{{facet.title}}</view>
+          <block wx:if="{{facet.kind === 'multi'}}">
+            <button wx:for="{{facet.options}}" wx:key="id" wx:for-item="option" class="facet-option"
+              hover-class="pressed" bindtap="toggleFacet" data-facet="{{facet.id}}" data-value="{{option.id}}">
+              <text>{{option.title}}</text>
+              <view class="check-box {{option.checked ? 'checked' : ''}}">
+                <view wx:if="{{option.checked}}" class="check-mark"></view>
+              </view>
+            </button>
+          </block>
+          <view wx:else class="chip-row">
+            <view wx:for="{{facet.options}}" wx:key="id" wx:for-item="option"
+              class="chip {{option.checked ? 'active' : ''}}" hover-class="chip-pressed"
+              bindtap="selectFacet" data-facet="{{facet.id}}" data-value="{{option.id}}">{{option.title}}</view>
           </view>
-        </button>
-      </view>
+        </view>
+      </scroll-view>
+      <view wx:if="{{facetWarning}}" class="facet-warning">至少保留 1 个显示标的</view>
       <view class="dialog-actions">
-        <button class="dialog-button restore" hover-class="pressed" bindtap="restoreSymbols">恢复默认</button>
+        <button class="dialog-button restore" hover-class="pressed" bindtap="resetFacets">恢复默认</button>
         <button class="dialog-button" hover-class="pressed" bindtap="closeModal">取消</button>
-        <button class="dialog-button confirm" hover-class="pressed" bindtap="confirmSymbols">确定</button>
+        <button class="dialog-button confirm" hover-class="pressed" bindtap="applySettings">确定</button>
       </view>
     </block>
     <block wx:else>

@@ -8,7 +8,7 @@
     "backgroundTextStyle": "dark"
   },
   "networkTimeout": {
-    "request": 5000
+    "request": 8000
   },
   "sitemapLocation": "sitemap.json"
 }

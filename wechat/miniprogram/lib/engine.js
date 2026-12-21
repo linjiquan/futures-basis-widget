@@ -236,8 +236,8 @@ function createEngine(sources, storage) {
     }
 
     const remaining = missing.filter(item => !hasPrevious(quotes[item.code])).map(item => item.code)
-    const east = remaining.length && session.day === shanghaiDay(now)
-      ? await fetch('eastMoney', 'CFFEX', remaining, session.day) : null
+    // 非交易日（周末/节假日）session.day 是上一交易日，此时同样需要备源补齐收盘价
+    const east = remaining.length ? await fetch('eastMoney', 'CFFEX', remaining, session.day) : null
     for (const item of missing) {
       if (!closeIndexRecord(index.spots[item.product], session, false)) continue
       let q = quotes[item.code]

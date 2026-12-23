@@ -85,9 +85,16 @@ function dceFresh(quote, session, now) {
   return quote.stamp >= session.start && quote.stamp <= session.end && age >= -5000 && age <= MAX_AGE
 }
 
+// 收盘快照的判定：数据源在收盘后仍会推送更新，时间戳未必定格在 15:00:00
+// （实测腾讯指数在 2026-12-23 给的是 16:14:09），所以只要「同一天且不早于收盘」
+// 就视为当日收盘数据，否则收盘确认永远不通过，页面会卡在更早的快照上。
+function isCloseSnapshot(quote, session) {
+  return usable(quote) && shanghaiDay(quote.stamp) === session.day && quote.stamp >= session.end
+}
+
 function closeIndexRecord(item, session, paired) {
-  return item && item.day === session.day && item.mode === '收盘' && item.quote.stamp === session.end && (
-    !paired || (item.reference && item.reference.stamp === session.end && hasPrevious(item.quote))
+  return item && item.day === session.day && item.mode === '收盘' && isCloseSnapshot(item.quote, session) && (
+    !paired || (item.reference && isCloseSnapshot(item.reference, session) && hasPrevious(item.quote))
   )
 }
 

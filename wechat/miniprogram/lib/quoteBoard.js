@@ -15,11 +15,11 @@ const FUTURES_COLUMNS = [
 
 const OPTION_COLUMNS = [
   { id: 'code', title: '代码', width: 96, align: 'leading' },
-  { id: 'basis', title: '基差', width: 60, align: 'trailing' },
-  { id: 'basisRate', title: '基差率', width: 56, align: 'trailing' },
   { id: 'premium', title: '权利金', width: 62, align: 'trailing' },
   { id: 'changePct', title: '涨跌', width: 54, align: 'trailing' },
   { id: 'days', title: '天数', width: 34, align: 'trailing' },
+  { id: 'basis', title: '基差', width: 60, align: 'trailing' },
+  { id: 'basisRate', title: '基差率', width: 56, align: 'trailing' },
   { id: 'annual', title: '年化', width: 58, align: 'trailing' },
   { id: 'delta', title: 'Delta', width: 48, align: 'trailing' }
 ];
@@ -323,11 +323,11 @@ function createBoard({ engine, chain, storage }) {
       id: item.code,
       cells: [
         cell(shortCode(item), { tone: item.strike === atmStrike ? 'accent' : 'normal', strong: true }),
-        cell(contract.number(basis, 3, true), { strong: true }),
-        cell(contract.number(basisRate, 1, true, '%')),
         cell(contract.number(item.premium, 4), { strong: true }),
         cell(contract.number(item.changePct, 1, true, '%'), { tone: contract.tone(item.changePct) }),
         cell(String(days), { tone: 'muted' }),
+        cell(contract.number(basis, 3, true), { strong: true }),
+        cell(contract.number(basisRate, 1, true, '%')),
         cell(contract.number(annualized, 1, true, '%'), {
           tone: annualized === null ? 'muted' : 'normal',
           strong: true

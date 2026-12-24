@@ -8,11 +8,11 @@ final class OptionsSource: QuoteSource {
 
     let columns: [QuoteColumn] = [
         QuoteColumn("code", "代码", 96, .leading),
-        QuoteColumn("basis", "基差", 60),
-        QuoteColumn("basisRate", "基差率", 56),
         QuoteColumn("premium", "权利金", 62),
         QuoteColumn("changePct", "涨跌", 54),
         QuoteColumn("days", "天数", 34),
+        QuoteColumn("basis", "基差", 60),
+        QuoteColumn("basisRate", "基差率", 56),
         QuoteColumn("annual", "年化", 58),
         QuoteColumn("delta", "Delta", 48)
     ]
@@ -208,14 +208,14 @@ final class OptionsSource: QuoteSource {
                     tone: contract.strike == atmStrike ? .accent : .normal,
                     strong: true
                 ),
-                QuoteCell(QuoteFormat.number(basis, 3, signed: true), strong: true),
-                QuoteCell(QuoteFormat.number(basisRate, 1, signed: true, suffix: "%")),
                 QuoteCell(QuoteFormat.number(contract.premium, 4), strong: true),
                 QuoteCell(
                     QuoteFormat.number(contract.changePct, 1, signed: true, suffix: "%"),
                     tone: QuoteFormat.tone(contract.changePct)
                 ),
                 QuoteCell("\(days)", tone: .muted),
+                QuoteCell(QuoteFormat.number(basis, 3, signed: true), strong: true),
+                QuoteCell(QuoteFormat.number(basisRate, 1, signed: true, suffix: "%")),
                 QuoteCell(
                     QuoteFormat.number(annualized, 1, signed: true, suffix: "%"),
                     tone: annualized == nil ? .muted : .normal, strong: true

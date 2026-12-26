@@ -136,7 +136,20 @@ page {
 
 .tab-pressed { background: #eae8e4; }
 
-/* 表格 */
+/* 表格：列宽是固定像素，表头与数据行放进同一个横向 scroll-view，放不下就横滚 */
+
+.table-scroll {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 0;
+}
+
+.table {
+  display: flex;
+  flex-direction: column;
+  min-width: 100%;
+}
 
 .table-row {
   box-sizing: border-box;
@@ -146,7 +159,11 @@ page {
   border-bottom: 1px solid #dcd9d4;
 }
 
-.table-header {
+.table-header-row {
+  /* 支持 sticky 的环境下纵向滚动时吸顶，不支持时随表格一起滚 */
+  position: sticky;
+  z-index: 1;
+  top: 0;
   flex: none;
   height: 28px;
   background: #eae8e4;
@@ -154,6 +171,7 @@ page {
 
 .column {
   box-sizing: border-box;
+  flex: none;
   min-width: 0;
   padding-right: 6px;
   padding-left: 4px;
@@ -194,13 +212,6 @@ page {
 }
 
 .gear-pressed { background: #dcd9d4; }
-
-.quote-scroll {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  height: 0;
-}
 
 .group-row {
   height: 30px;

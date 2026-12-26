@@ -20,12 +20,20 @@ const OPTIONS_CATALOG = [
   { id: '588000', name: '科创50ETF' }
 ];
 
+// 中金所股指期权，id 即合约代码前缀
+const INDEX_OPTIONS_CATALOG = [
+  { id: 'IO', name: '沪深300' },
+  { id: 'MO', name: '中证1000' },
+  { id: 'HO', name: '上证50' }
+];
+
 const DEFAULT_FUTURES = ['IC', 'IM', 'I'];
 const DEFAULT_OPTIONS = ['510300', '510500'];
+const DEFAULT_INDEX_OPTIONS = ['IO', 'MO', 'HO'];
 // 旧版本默认期权标的，升级时迁移到新默认
 const LEGACY_DEFAULT_OPTIONS = ['510050', '510300'];
 
-const SECTION = { futures: 'futures', options: 'options' };
+const SECTION = { futures: 'futures', options: 'options', indexOptions: 'indexOptions' };
 const FACET = { underlyings: 'underlyings', side: 'side', month: 'month' };
 const SIDES = [
   { id: 'all', name: '认购+认沽' },
@@ -77,6 +85,7 @@ function defaultSettings() {
   return {
     futures: DEFAULT_FUTURES.slice(),
     options: DEFAULT_OPTIONS.slice(),
+    indexOptions: DEFAULT_INDEX_OPTIONS.slice(),
     optionSide: 'call',
     optionMonth: null
   };
@@ -91,6 +100,9 @@ function normalizeSettings(saved) {
   // 旧默认（50ETF+300ETF）在用户未自定义过时迁移到新默认（300ETF+500ETF）
   if (options.join(',') === LEGACY_DEFAULT_OPTIONS.join(',')) options = DEFAULT_OPTIONS.slice();
   if (options.length) settings.options = options;
+  // 旧存档没有股指期权字段，缺省时落到默认目录
+  const indexOptions = ordered(saved.indexOptions, INDEX_OPTIONS_CATALOG);
+  if (indexOptions.length) settings.indexOptions = indexOptions;
   if (SIDES.some(side => side.id === saved.optionSide)) settings.optionSide = saved.optionSide;
   if (typeof saved.optionMonth === 'string' && saved.optionMonth) settings.optionMonth = saved.optionMonth;
   return settings;
@@ -110,6 +122,7 @@ function saveSettings(storage, settings) {
     storage.set(SETTINGS_KEY, {
       futures: settings.futures,
       options: settings.options,
+      indexOptions: settings.indexOptions,
       optionSide: settings.optionSide,
       optionMonth: settings.optionMonth
     });
@@ -122,8 +135,10 @@ module.exports = {
   SHANGHAI_OFFSET_MS,
   FUTURES_CATALOG,
   OPTIONS_CATALOG,
+  INDEX_OPTIONS_CATALOG,
   DEFAULT_FUTURES,
   DEFAULT_OPTIONS,
+  DEFAULT_INDEX_OPTIONS,
   SECTION,
   FACET,
   SIDES,

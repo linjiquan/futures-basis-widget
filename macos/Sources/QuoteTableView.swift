@@ -61,40 +61,66 @@ struct QuoteTableView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            TableHeaderBar(
-                labels: section.columns.map(\.title),
-                widths: widths,
-                firstColumnAccessory: headerAccessory
-            )
-            ScrollView(.vertical, showsIndicators: true) {
+        // 列宽固定、不压缩：放不下时整张表横向滚动，表头与数据行同步移动。
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: true) {
                 VStack(spacing: 0) {
-                    if section.groups.allSatisfy({ $0.rows.isEmpty }) {
-                        Text(emptyText)
-                            .font(.system(size: 12.5))
-                            .foregroundColor(DashboardColors.muted)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(3)
-                            .padding(.horizontal, 16)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: TableStyle.emptyHeight)
-                    } else {
-                        ForEach(section.groups) { group in
-                            if !group.rows.isEmpty {
-                                groupRow(group)
-                                ForEach(group.rows) { row in
-                                    rowView(row, group: group)
+                    TableHeaderBar(
+                        labels: section.columns.map(\.title),
+                        widths: widths,
+                        firstColumnAccessory: headerAccessory
+                    )
+                    .id(leadingAnchor)
+                    ScrollView(.vertical, showsIndicators: true) {
+                        VStack(spacing: 0) {
+                            if section.groups.allSatisfy({ $0.rows.isEmpty }) {
+                                Text(emptyText)
+                                    .font(.system(size: 12.5))
+                                    .foregroundColor(DashboardColors.muted)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(3)
+                                    .padding(.horizontal, 16)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: TableStyle.emptyHeight)
+                            } else {
+                                ForEach(section.groups) { group in
+                                    if !group.rows.isEmpty {
+                                        groupRow(group)
+                                        ForEach(group.rows) { row in
+                                            rowView(row, group: group)
+                                        }
+                                    }
                                 }
                             }
                         }
+                        .frame(width: totalWidth, alignment: .leading)
                     }
+                    .frame(maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(minWidth: totalWidth, alignment: .leading)
+            }
+            // 弹出设置面板时 AppKit 会把锚点滚进视野，面板收起后回正，
+            // 否则「代码」列会被推到视口外。
+            .onChange(of: settingsVisible) { _ in
+                proxy.scrollTo(leadingAnchor, anchor: .leading)
             }
         }
         // 表格区域填满窗口剩余空间；窗口高度由 App 层按屏幕上限截断，
-        // 内容超高时 ScrollView 自然出现滚动条。
+        // 内容超高时 ScrollView 自然出现纵向滚动条。
         .frame(maxHeight: .infinity)
+        .alwaysVisibleHorizontalScroller()
+        // 切页签时回到左上角，否则新页面会沿用上一页的横向偏移
+        .id(section.id)
+    }
+
+    private var leadingAnchor: String { "\(section.id)-leading" }
+
+    private var settingsVisible: Bool {
+        settingsSlot?.visible.wrappedValue ?? false
+    }
+
+    private var totalWidth: CGFloat {
+        widths.reduce(0, +)
     }
 
     private func groupRow(_ group: QuoteGroup) -> some View {
@@ -251,5 +277,18 @@ private struct QuoteRowLabel<Content: View>: View {
             .background(hovering ? DashboardColors.subtle : DashboardColors.surface)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
+    }
+}
+
+private extension View {
+    /// 列数多到放不下时，横向滚动条要一直可见（macOS 13 起可显式指定，
+    /// 12 上退回系统默认：滚动时才显示）。
+    @ViewBuilder
+    func alwaysVisibleHorizontalScroller() -> some View {
+        if #available(macOS 13.0, *) {
+            scrollIndicators(.visible, axes: .horizontal)
+        } else {
+            self
+        }
     }
 }

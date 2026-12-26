@@ -183,6 +183,7 @@ struct QuoteFacetOption: Codable, Identifiable {
 enum QuoteSectionID {
     static let futures = "futures"
     static let options = "options"
+    static let indexOptions = "indexOptions"
 }
 
 enum QuoteFacetID {
@@ -224,8 +225,16 @@ enum QuoteCatalog {
         Item(id: "588000", name: "科创50ETF")
     ]
 
+    /// 中金所股指期权，id 即合约代码前缀
+    static let indexOptions: [Item] = [
+        Item(id: "IO", name: "沪深300"),
+        Item(id: "MO", name: "中证1000"),
+        Item(id: "HO", name: "上证50")
+    ]
+
     static let defaultFutures = ["IC", "IM", "I"]
     static let defaultOptions = ["510300", "510500"]
+    static let defaultIndexOptions = ["IO", "MO", "HO"]
     /// 旧版本的期权默认标的，升级时迁移到新默认
     static let legacyDefaultOptions = ["510050", "510300"]
 
@@ -241,12 +250,43 @@ enum QuoteCatalog {
 struct QuoteSettings: Codable, Equatable {
     var futures: [String]
     var options: [String]
+    var indexOptions: [String]
     var optionSide: OptionDisplaySide
     var optionMonth: String?
+
+    init(
+        futures: [String],
+        options: [String],
+        indexOptions: [String],
+        optionSide: OptionDisplaySide,
+        optionMonth: String?
+    ) {
+        self.futures = futures
+        self.options = options
+        self.indexOptions = indexOptions
+        self.optionSide = optionSide
+        self.optionMonth = optionMonth
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case futures, options, indexOptions, optionSide, optionMonth
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        futures = try container.decode([String].self, forKey: .futures)
+        options = try container.decode([String].self, forKey: .options)
+        // 旧版本没有股指期权字段，缺省时落到默认目录，避免整份设置解码失败
+        indexOptions = (try? container.decode([String].self, forKey: .indexOptions))
+            ?? QuoteCatalog.defaultIndexOptions
+        optionSide = try container.decode(OptionDisplaySide.self, forKey: .optionSide)
+        optionMonth = try container.decodeIfPresent(String.self, forKey: .optionMonth)
+    }
 
     static let `default` = QuoteSettings(
         futures: QuoteCatalog.defaultFutures,
         options: QuoteCatalog.defaultOptions,
+        indexOptions: QuoteCatalog.defaultIndexOptions,
         optionSide: .call,
         optionMonth: nil
     )

@@ -1,5 +1,5 @@
-// 行情看板数据层：把期货引擎快照与 ETF 期权链规范化成同一份 QuoteBoard，
-// 页面只负责按 columns/cells 渲染（对应 macos/Sources/QuoteStore.swift 的两个适配器）。
+// 行情看板数据层：把期货引擎快照、ETF 期权链与股指期权链规范化成同一份 QuoteBoard，
+// 页面只负责按 columns/cells 渲染（对应 macos/Sources/QuoteStore.swift 的三个适配器）。
 
 const contract = require('./quoteContract');
 const optionMath = require('./optionMath');
@@ -21,10 +21,23 @@ const OPTION_COLUMNS = [
   { id: 'basis', title: '基差', width: 60, align: 'trailing' },
   { id: 'basisRate', title: '基差率', width: 56, align: 'trailing' },
   { id: 'annual', title: '年化', width: 58, align: 'trailing' },
-  { id: 'delta', title: 'Delta', width: 48, align: 'trailing' }
+  { id: 'delta', title: 'Delta', width: 48, align: 'trailing' },
+  { id: 'iv', title: '波动率', width: 56, align: 'trailing' }
 ];
 
 const OPTIONS_INTERVAL = 20000;
+
+// ETF 期权以元计价（权利金 4 位、基差 3 位、行权价精确到 0.001）
+const ETF_DIGITS = { premium: 4, price: 3, strikeScale: 1000 };
+
+// 股指期权以指数点计价（1 位小数、行权价是整数点），缺失时沿用 ETF 精度
+function digitsOf(item) {
+  return {
+    premium: typeof item.premiumDigits === 'number' ? item.premiumDigits : ETF_DIGITS.premium,
+    price: typeof item.priceDigits === 'number' ? item.priceDigits : ETF_DIGITS.price,
+    strikeScale: typeof item.strikeScale === 'number' ? item.strikeScale : ETF_DIGITS.strikeScale
+  };
+}
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -67,14 +80,17 @@ function quoteFields(quote, digits) {
   return fields;
 }
 
-function createBoard({ engine, chain, storage }) {
+function createBoard({ engine, chain, indexChain, storage }) {
   let settings = contract.loadSettings(storage);
   const chains = {};
+  const indexChains = {};
   let snapshot = null;
   let optionsUpdatedAt = null;
   let optionsFailures = [];
+  let indexOptionsUpdatedAt = null;
+  let indexOptionsFailures = [];
   let futuresFailed = false;
-  let built = { futures: null, options: null };
+  let built = { futures: null, options: null, indexOptions: null };
 
   // MARK: - 期货贴水
 
@@ -260,15 +276,15 @@ function createBoard({ engine, chain, storage }) {
     return Object.keys(result).map(key => result[key]);
   }
 
-  function shortCode(item) {
+  function shortCode(item, digits) {
     const month = item.monthLabel.replace('月', '');
-    const strike = Math.round(item.strike * 1000);
+    const strike = Math.round(item.strike * digits.strikeScale);
     // 除权调整合约乘数与标准合约不同，短代码必须保留 A 标记
     const adjusted = /A$/.test(item.name) ? 'A' : '';
     return (item.side === 'call' ? 'C' : 'P') + month + '-' + strike + adjusted;
   }
 
-  function optionRow(item, payload, strikes, atmIndex, atmStrike, contracts) {
+  function optionRow(item, payload, strikes, atmIndex, atmStrike, contracts, digits = ETF_DIGITS) {
     const now = Date.now();
     const days = optionMath.daysLeft(item.expiry, now);
     const call = item.side === 'call';
@@ -304,16 +320,16 @@ function createBoard({ engine, chain, storage }) {
       field('合约', item.name + ' · ' + item.code),
       field('到期日', contract.day(item.expiry)),
       field('剩余天数', days + ' 天'),
-      field('标的价格', contract.number(spot, 3)),
-      field('基差', contract.number(basis, 3, true)),
+      field('标的价格', contract.number(spot, digits.price)),
+      field('基差', contract.number(basis, digits.price, true)),
       field('基差率', contract.number(basisRate, 1, true, '%')),
-      field('内在价值', contract.number(intrinsicValue, 4)),
-      field('时间价值', contract.number(timeValue, 4))
+      field('内在价值', contract.number(intrinsicValue, digits.premium)),
+      field('时间价值', contract.number(timeValue, digits.premium))
     ];
     if (vol !== null) detail.push(field('隐含波动率', contract.number(vol * 100, 1, false, '%')));
     if (deltaValue !== null) detail.push(field('Delta', contract.number(deltaValue, 2)));
     if (pairedItem) {
-      detail.push(field(call ? '同档认沽' : '同档认购', contract.number(pairedItem.premium, 4)));
+      detail.push(field(call ? '同档认沽' : '同档认购', contract.number(pairedItem.premium, digits.premium)));
     }
     detail.push(field('成交量', Math.round(item.volume) + ' 张'));
     detail.push(field('持仓量', Math.round(item.openInterest) + ' 张'));
@@ -322,17 +338,20 @@ function createBoard({ engine, chain, storage }) {
     return {
       id: item.code,
       cells: [
-        cell(shortCode(item), { tone: item.strike === atmStrike ? 'accent' : 'normal', strong: true }),
-        cell(contract.number(item.premium, 4), { strong: true }),
+        cell(shortCode(item, digits), { tone: item.strike === atmStrike ? 'accent' : 'normal', strong: true }),
+        cell(contract.number(item.premium, digits.premium), { strong: true }),
         cell(contract.number(item.changePct, 1, true, '%'), { tone: contract.tone(item.changePct) }),
         cell(String(days), { tone: 'muted' }),
-        cell(contract.number(basis, 3, true), { strong: true }),
+        cell(contract.number(basis, digits.price, true), { strong: true }),
         cell(contract.number(basisRate, 1, true, '%')),
         cell(contract.number(annualized, 1, true, '%'), {
           tone: annualized === null ? 'muted' : 'normal',
           strong: true
         }),
-        cell(contract.number(deltaValue, 2), { tone: 'muted' })
+        cell(contract.number(deltaValue, 2), { tone: 'muted' }),
+        cell(contract.number(vol === null ? null : vol * 100, 1, false, '%'), {
+          tone: vol === null ? 'muted' : 'normal'
+        })
       ],
       detail
     };
@@ -354,7 +373,10 @@ function createBoard({ engine, chain, storage }) {
 
       const contracts = payload.contracts;
       const sideContracts = dedupe(contracts.filter(item => matchesSide(item, settings.optionSide)));
-      const scope = month ? sideContracts.filter(item => item.monthLabel === month) : sideContracts;
+      // 所选月份在这个标的上不存在时（各标的挂牌月份不一致）退回该标的全部月份，
+      // 否则整组会被筛空而消失，看起来像「只有某一只标的有数据」
+      const monthScope = month ? sideContracts.filter(item => item.monthLabel === month) : sideContracts;
+      const scope = monthScope.length ? monthScope : sideContracts;
       if (!scope.length) continue;
 
       const strikes = Array.from(new Set(scope.map(item => item.strike))).sort((a, b) => a - b);
@@ -417,6 +439,134 @@ function createBoard({ engine, chain, storage }) {
     return built.options;
   }
 
+  // MARK: - 股指期权
+
+  function indexAvailableMonths() {
+    const found = {};
+    for (const id of contract.ordered(settings.indexOptions, contract.INDEX_OPTIONS_CATALOG)) {
+      const payload = indexChains[id];
+      if (!payload) continue;
+      for (const item of payload.contracts) {
+        if (!matchesSide(item, settings.optionSide)) continue;
+        if (found[item.monthLabel] === undefined) found[item.monthLabel] = item.expiry;
+      }
+    }
+    return Object.keys(found).sort((a, b) => found[a] - found[b]);
+  }
+
+  function indexOptionsFacets(months, month) {
+    return [
+      {
+        id: contract.FACET.underlyings,
+        title: '显示标的',
+        kind: 'multi',
+        options: contract.INDEX_OPTIONS_CATALOG.map(item => ({
+          id: item.id,
+          title: item.name + ' (' + item.id + ')',
+          selected: settings.indexOptions.indexOf(item.id) >= 0
+        }))
+      },
+      {
+        id: contract.FACET.side,
+        title: '方向',
+        kind: 'single',
+        options: contract.SIDES.map(item => ({
+          id: item.id,
+          title: item.name,
+          selected: settings.optionSide === item.id
+        }))
+      },
+      {
+        id: contract.FACET.month,
+        title: '月份',
+        kind: 'single',
+        options: [{ id: '', title: '全部月份', selected: month === null }].concat(
+          months.map(label => ({ id: label, title: label, selected: month === label }))
+        )
+      }
+    ];
+  }
+
+  function buildIndexOptions() {
+    if (built.indexOptions) return built.indexOptions;
+
+    const ids = contract.ordered(settings.indexOptions, contract.INDEX_OPTIONS_CATALOG);
+    const months = indexAvailableMonths();
+    const month = settings.optionMonth && months.indexOf(settings.optionMonth) >= 0
+      ? settings.optionMonth
+      : null;
+
+    const groups = [];
+    for (const id of ids) {
+      const payload = indexChains[id];
+      if (!payload) continue;
+
+      const sideContracts = payload.contracts.filter(item => matchesSide(item, settings.optionSide));
+      // 所选月份在该品种上没有合约时退回全部月份，避免整组消失
+      const filtered = month ? sideContracts.filter(item => item.monthLabel === month) : sideContracts;
+      const scope = filtered.length ? filtered : sideContracts;
+      if (!scope.length) continue;
+
+      const strikes = Array.from(new Set(scope.map(item => item.strike))).sort((a, b) => a - b);
+      let atmIndex = 0;
+      for (let i = 1; i < strikes.length; i++) {
+        if (Math.abs(strikes[i] - payload.spot) < Math.abs(strikes[atmIndex] - payload.spot)) atmIndex = i;
+      }
+      const atmStrike = strikes[atmIndex];
+
+      // 展示所选范围内全部档位：先按到期月，再按行权价，同档认购在前
+      const rows = scope
+        .slice()
+        .sort((a, b) => {
+          if (a.expiry !== b.expiry) return a.expiry - b.expiry;
+          if (a.strike !== b.strike) return a.strike - b.strike;
+          if (a.side !== b.side) return a.side === 'call' ? -1 : 1;
+          return a.code < b.code ? -1 : (a.code > b.code ? 1 : 0);
+        })
+        .map(item => optionRow(item, payload, strikes, atmIndex, atmStrike, payload.contracts, digitsOf(item)));
+
+      groups.push({
+        id,
+        name: contract.nameOf(id, contract.INDEX_OPTIONS_CATALOG),
+        // 标的指数之外再标品种代码，IO/MO/HO 的合约月份口径不同
+        subtitle: id,
+        cells: [
+          cell(contract.number(payload.spot, 2), { strong: true }),
+          cell(contract.number(payload.spotChangePct, 2, true, '%'), {
+            tone: contract.tone(payload.spotChangePct)
+          }),
+          cell(contract.clock(indexOptionsUpdatedAt), {
+            tone: 'muted',
+            small: true,
+            span: Math.max(1, OPTION_COLUMNS.length - 2)
+          })
+        ],
+        rows
+      });
+    }
+
+    let status = { text: '连接中', level: 'idle' };
+    if (indexOptionsUpdatedAt) {
+      status = { text: '股指期权 · ' + contract.clock(indexOptionsUpdatedAt), level: 'live' };
+    }
+    if (indexOptionsFailures.length) {
+      status = { text: '未取得: ' + indexOptionsFailures.join('、'), level: 'stale' };
+    }
+    if (!Object.keys(indexChains).length && indexOptionsFailures.length) {
+      status = { text: '股指期权行情暂未取得', level: 'error' };
+    }
+
+    built.indexOptions = {
+      id: contract.SECTION.indexOptions,
+      title: '股指期权',
+      columns: OPTION_COLUMNS,
+      groups,
+      facets: indexOptionsFacets(months, month),
+      status
+    };
+    return built.indexOptions;
+  }
+
   // MARK: - 刷新
 
   async function refreshFuturesInner(force) {
@@ -455,9 +605,31 @@ function createBoard({ engine, chain, storage }) {
     built.options = null;
   }
 
+  async function refreshIndexOptionsInner() {
+    const ids = contract.ordered(settings.indexOptions, contract.INDEX_OPTIONS_CATALOG);
+    const failures = [];
+    let updated = false;
+    for (let i = 0; i < ids.length; i++) {
+      // 标的之间留出间隔，避免短时间内打满中金所的频率限制
+      if (i > 0) await sleep(200 + Math.round(Math.random() * 50));
+      const name = contract.nameOf(ids[i], contract.INDEX_OPTIONS_CATALOG);
+      try {
+        const payload = await indexChain.fetch(ids[i]);
+        indexChains[ids[i]] = payload;
+        updated = true;
+      } catch (error) {
+        failures.push(name);
+      }
+    }
+    indexOptionsFailures = failures;
+    if (updated) indexOptionsUpdatedAt = Date.now();
+    built.indexOptions = null;
+  }
+
   // 期货与期权各自串行，互不阻塞：盘中期货 4.5s 一轮，期权固定 20s
   let futuresInFlight = null;
   let optionsInFlight = null;
+  let indexOptionsInFlight = null;
 
   function refreshFutures(force) {
     if (futuresInFlight) return futuresInFlight;
@@ -483,18 +655,33 @@ function createBoard({ engine, chain, storage }) {
     return optionsInFlight;
   }
 
+  function refreshIndexOptions() {
+    if (indexOptionsInFlight) return indexOptionsInFlight;
+    indexOptionsInFlight = refreshIndexOptionsInner().then(() => {
+      indexOptionsInFlight = null;
+      return buildIndexOptions();
+    }, error => {
+      indexOptionsInFlight = null;
+      throw error;
+    });
+    return indexOptionsInFlight;
+  }
+
   function refresh(force = false) {
-    return Promise.all([refreshFutures(force), refreshOptions()]).then(sections);
+    return Promise.all([
+      refreshFutures(force), refreshOptions(), refreshIndexOptions()
+    ]).then(sections);
   }
 
   function sections() {
-    return [buildFutures(), buildOptions()];
+    return [buildFutures(), buildOptions(), buildIndexOptions()];
   }
 
   function applyFacets(sectionID, facets) {
     const next = {
       futures: settings.futures.slice(),
       options: settings.options.slice(),
+      indexOptions: settings.indexOptions.slice(),
       optionSide: settings.optionSide,
       optionMonth: settings.optionMonth
     };
@@ -508,20 +695,39 @@ function createBoard({ engine, chain, storage }) {
       if (facets[contract.FACET.month]) {
         next.optionMonth = facets[contract.FACET.month][0] || null;
       }
+    } else if (sectionID === contract.SECTION.indexOptions) {
+      if (facets[contract.FACET.underlyings]) {
+        next.indexOptions = contract.ordered(
+          facets[contract.FACET.underlyings], contract.INDEX_OPTIONS_CATALOG
+        );
+      }
+      if (facets[contract.FACET.side] && facets[contract.FACET.side][0]) {
+        next.optionSide = facets[contract.FACET.side][0];
+      }
+      if (facets[contract.FACET.month]) {
+        next.optionMonth = facets[contract.FACET.month][0] || null;
+      }
     } else if (facets[contract.FACET.underlyings]) {
       next.futures = contract.ordered(facets[contract.FACET.underlyings], contract.FUTURES_CATALOG);
     }
     if (!next.futures.length) next.futures = settings.futures;
     if (!next.options.length) next.options = settings.options;
+    if (!next.indexOptions.length) next.indexOptions = settings.indexOptions;
     settings = next;
     contract.saveSettings(storage, settings);
-    built = { futures: null, options: null };
+    built = { futures: null, options: null, indexOptions: null };
   }
 
   function resetFacets(sectionID) {
     if (sectionID === contract.SECTION.options) {
       applyFacets(sectionID, {
         [contract.FACET.underlyings]: contract.DEFAULT_OPTIONS,
+        [contract.FACET.side]: ['call'],
+        [contract.FACET.month]: ['']
+      });
+    } else if (sectionID === contract.SECTION.indexOptions) {
+      applyFacets(sectionID, {
+        [contract.FACET.underlyings]: contract.DEFAULT_INDEX_OPTIONS,
         [contract.FACET.side]: ['call'],
         [contract.FACET.month]: ['']
       });
@@ -534,6 +740,7 @@ function createBoard({ engine, chain, storage }) {
     refresh,
     refreshFutures,
     refreshOptions,
+    refreshIndexOptions,
     sections,
     applyFacets,
     resetFacets,
@@ -542,7 +749,8 @@ function createBoard({ engine, chain, storage }) {
       const wait = snapshot && snapshot.nextRefreshMs;
       return typeof wait === 'number' && Number.isFinite(wait) ? Math.max(500, wait) : 15000;
     },
-    optionsInterval: OPTIONS_INTERVAL
+    optionsInterval: OPTIONS_INTERVAL,
+    indexOptionsInterval: OPTIONS_INTERVAL
   };
 }
 

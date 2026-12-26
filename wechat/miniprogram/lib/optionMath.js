@@ -30,6 +30,13 @@ function fourthWednesday(year, month) {
   return new Date(Date.UTC(year, month - 1, 1 + offset + 21));
 }
 
+// 中金所股指期权到期日规则：到期月的第三个星期五
+function thirdFriday(year, month) {
+  const first = new Date(Date.UTC(year, month - 1, 1));
+  const offset = (5 - first.getUTCDay() + 7) % 7;
+  return new Date(Date.UTC(year, month - 1, 1 + offset + 14));
+}
+
 function expiryForMonth(month, nowMs = Date.now()) {
   const today = shanghaiStartOfDay(nowMs);
   const year = new Date(today).getUTCFullYear();
@@ -82,7 +89,9 @@ function intrinsic(spot, strike, call) {
 
 module.exports = {
   normCDF,
+  shanghaiStartOfDay,
   fourthWednesday,
+  thirdFriday,
   expiryForMonth,
   daysLeft,
   price,

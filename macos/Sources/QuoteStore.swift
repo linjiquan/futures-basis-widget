@@ -111,6 +111,14 @@ final class QuoteStore: ObservableObject {
                 next.optionSide = side
             }
             next.optionMonth = facets[QuoteFacetID.month]?.first.flatMap { $0.isEmpty ? nil : $0 }
+        case QuoteSectionID.indexOptions:
+            next.indexOptions = QuoteCatalog.ordered(
+                facets[QuoteFacetID.underlyings] ?? next.indexOptions, QuoteCatalog.indexOptions
+            )
+            if let raw = facets[QuoteFacetID.side]?.first, let side = OptionDisplaySide(rawValue: raw) {
+                next.optionSide = side
+            }
+            next.optionMonth = facets[QuoteFacetID.month]?.first.flatMap { $0.isEmpty ? nil : $0 }
         default:
             next.futures = QuoteCatalog.ordered(
                 facets[QuoteFacetID.underlyings] ?? next.futures, QuoteCatalog.futures
@@ -128,6 +136,10 @@ final class QuoteStore: ObservableObject {
         switch sectionID {
         case QuoteSectionID.options:
             next.options = QuoteCatalog.defaultOptions
+            next.optionSide = .call
+            next.optionMonth = nil
+        case QuoteSectionID.indexOptions:
+            next.indexOptions = QuoteCatalog.defaultIndexOptions
             next.optionSide = .call
             next.optionMonth = nil
         default:
@@ -285,6 +297,8 @@ final class QuoteStore: ObservableObject {
         if settings.futures.isEmpty { settings.futures = QuoteCatalog.defaultFutures }
         settings.options = QuoteCatalog.ordered(settings.options, QuoteCatalog.options)
         if settings.options.isEmpty { settings.options = QuoteCatalog.defaultOptions }
+        settings.indexOptions = QuoteCatalog.ordered(settings.indexOptions, QuoteCatalog.indexOptions)
+        if settings.indexOptions.isEmpty { settings.indexOptions = QuoteCatalog.defaultIndexOptions }
         // 旧版本默认期权标的（50ETF+300ETF）在用户未自定义过时迁移到新默认（300ETF+500ETF）
         if settings.options == QuoteCatalog.legacyDefaultOptions {
             settings.options = QuoteCatalog.defaultOptions

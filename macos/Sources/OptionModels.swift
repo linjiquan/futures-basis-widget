@@ -17,9 +17,20 @@ struct OptionContract: Identifiable {
     let volume: Double
     let openInterest: Double
     let pairedCode: String?
+    /// 行权价在短代码里的小数位数：ETF 期权精确到 0.001，股指期权是整数点
+    var strikeScale: Int = 1000
+    /// 权利金与基差的小数位数：ETF 期权以元计价、股指期权以指数点计价
+    var premiumDigits: Int = 4
+    var priceDigits: Int = 3
 
     var id: String { code }
     var isCall: Bool { side == .call }
+}
+
+enum OptionQuoteError: LocalizedError {
+    case unavailable
+
+    var errorDescription: String? { "期权行情暂未取得" }
 }
 
 enum OptionMath {
@@ -41,6 +52,16 @@ enum OptionMath {
         let weekday = shanghaiCalendar.component(.weekday, from: first)
         let offset = (4 - weekday + 7) % 7
         return shanghaiCalendar.date(byAdding: .day, value: offset + 21, to: first)
+    }
+
+    /// 中金所股指期权到期日规则：到期月的第三个星期五
+    static func thirdFriday(year: Int, month: Int) -> Date? {
+        guard let first = shanghaiCalendar.date(from: DateComponents(year: year, month: month, day: 1)) else {
+            return nil
+        }
+        let weekday = shanghaiCalendar.component(.weekday, from: first)
+        let offset = (6 - weekday + 7) % 7
+        return shanghaiCalendar.date(byAdding: .day, value: offset + 14, to: first)
     }
 
     static func daysLeft(to expiry: Date) -> Int {

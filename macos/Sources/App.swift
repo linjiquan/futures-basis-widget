@@ -26,7 +26,7 @@ private final class WidgetDelegate: NSObject, NSApplicationDelegate {
             provider = nil
         }
 
-        store = QuoteStore(sources: [FuturesSource(provider: provider), OptionsSource()])
+        store = QuoteStore(sources: [FuturesSource(provider: provider), OptionsSource(), IndexOptionSource()])
 
         let panel = DashboardPanel(
             contentRect: NSRect(x: 0, y: 0, width: DashboardView.width, height: 190),

@@ -6,16 +6,7 @@ final class OptionsSource: QuoteSource {
     let id = QuoteSectionID.options
     let title = "ETF期权"
 
-    let columns: [QuoteColumn] = [
-        QuoteColumn("code", "代码", 96, .leading),
-        QuoteColumn("premium", "权利金", 62),
-        QuoteColumn("changePct", "涨跌", 54),
-        QuoteColumn("days", "天数", 34),
-        QuoteColumn("basis", "基差", 60),
-        QuoteColumn("basisRate", "基差率", 56),
-        QuoteColumn("annual", "年化", 58),
-        QuoteColumn("delta", "Delta", 48)
-    ]
+    let columns: [QuoteColumn] = OptionRows.columns
 
     private(set) var interval: TimeInterval = 20
 
@@ -63,7 +54,7 @@ final class OptionsSource: QuoteSource {
             }
             for (id, payload) in fresh { chains[id] = payload }
             if fresh.isEmpty && chains.isEmpty {
-                completion(.failure(OptionsSourceError.unavailable))
+                completion(.failure(OptionQuoteError.unavailable))
                 return
             }
             if !fresh.isEmpty { updatedAt = Date() }
@@ -92,27 +83,22 @@ final class OptionsSource: QuoteSource {
 
             let contracts = payload.contracts
             let sideContracts = dedupe(contracts.filter { matchesSide($0, settings.optionSide) })
-            let scope = month.map { label in sideContracts.filter { $0.monthLabel == label } } ?? sideContracts
-            let strikes = Array(Set(scope.map(\.strike))).sorted()
-            guard
-                let atmIndex = strikes.indices.min(by: { abs(strikes[$0] - payload.spot) < abs(strikes[$1] - payload.spot) })
-            else { continue }
-            let atmStrike = strikes[atmIndex]
+            // 所选月份在这个标的上不存在时（各标的挂牌月份不一致），退回该标的全部月份，
+            // 否则整组会因为筛不出合约而整块消失，看起来像「只有某一只标的有数据」
+            let scope = month.flatMap { label in
+                let filtered = sideContracts.filter { $0.monthLabel == label }
+                return filtered.isEmpty ? nil : filtered
+            } ?? sideContracts
 
             // 展示所选范围内全部档位：先按到期月，再按行权价，同档认购在前
-            let rows = scope
-                .sorted { a, b in
-                    if a.expiry != b.expiry { return a.expiry < b.expiry }
-                    if a.strike != b.strike { return a.strike < b.strike }
-                    if a.isCall != b.isCall { return a.isCall }
-                    return a.code < b.code
-                }
-                .map { contract in
-                    row(
-                        contract, spot: payload.spot, contracts: contracts,
-                        strikes: strikes, atmIndex: atmIndex, atmStrike: atmStrike
-                    )
-                }
+            let ordered = scope.sorted { a, b in
+                if a.expiry != b.expiry { return a.expiry < b.expiry }
+                if a.strike != b.strike { return a.strike < b.strike }
+                if a.isCall != b.isCall { return a.isCall }
+                return a.code < b.code
+            }
+            let rows = OptionRows.rows(scope: ordered, contracts: contracts, spot: payload.spot)
+            guard !rows.isEmpty else { continue }
 
             groups.append(QuoteGroup(
                 id: id,
@@ -142,87 +128,6 @@ final class OptionsSource: QuoteSource {
                 text: updatedAt.map { "期权 · " + QuoteFormat.time($0) } ?? "连接中",
                 level: updatedAt == nil ? .idle : .live
             )
-        )
-    }
-
-    private func row(
-        _ contract: OptionContract,
-        spot: Double,
-        contracts: [OptionContract],
-        strikes: [Double],
-        atmIndex: Int,
-        atmStrike: Double
-    ) -> QuoteRow {
-        let days = OptionMath.daysLeft(to: contract.expiry)
-        let intrinsic = OptionMath.intrinsic(spot: spot, strike: contract.strike, call: contract.isCall)
-        let timeValue = contract.premium - intrinsic
-        let vol = OptionMath.impliedVol(
-            premium: contract.premium, spot: spot, strike: contract.strike,
-            days: days, call: contract.isCall
-        )
-        let delta = vol.flatMap {
-            OptionMath.delta(spot: spot, strike: contract.strike, days: days, sigma: $0, call: contract.isCall)
-        }
-        let annualized: Double? = days > 0 && timeValue > 0
-            ? timeValue / contract.strike * 365 / Double(days) * 100
-            : nil
-
-        let index = strikes.firstIndex(of: contract.strike) ?? atmIndex
-        let distance = abs(index - atmIndex)
-        let tag: String
-        if distance == 0 {
-            tag = "平"
-        } else if contract.isCall {
-            tag = index < atmIndex ? "实\(distance)" : "虚\(distance)"
-        } else {
-            tag = index > atmIndex ? "实\(distance)" : "虚\(distance)"
-        }
-
-        let paired = contract.pairedCode.flatMap { code in contracts.first { $0.code == code }?.premium }
-        // 基差 = 行权价 - 标的现价，正值表示行权价高于现价；基差率 = 基差 / 现价
-        let basis = contract.strike - spot
-        let basisRate: Double? = spot > 0 ? basis / spot * 100 : nil
-        var fields: [QuoteField] = [
-            QuoteField("档位", tag),
-            QuoteField("合约", "\(contract.name) · \(contract.code)"),
-            QuoteField("到期日", QuoteFormat.date(contract.expiry)),
-            QuoteField("剩余天数", "\(days) 天"),
-            QuoteField("标的价格", QuoteFormat.number(spot, 3)),
-            QuoteField("基差", QuoteFormat.number(basis, 3, signed: true)),
-            QuoteField("基差率", QuoteFormat.number(basisRate, 1, signed: true, suffix: "%")),
-            QuoteField("内在价值", QuoteFormat.number(intrinsic, 4)),
-            QuoteField("时间价值", QuoteFormat.number(timeValue, 4))
-        ]
-        if let vol { fields.append(QuoteField("隐含波动率", QuoteFormat.number(vol * 100, 1, suffix: "%"))) }
-        if let delta { fields.append(QuoteField("Delta", QuoteFormat.number(delta, 2))) }
-        if let paired { fields.append(QuoteField(contract.isCall ? "同档认沽" : "同档认购", QuoteFormat.number(paired, 4))) }
-        fields.append(QuoteField("成交量", "\(Int(contract.volume)) 张"))
-        fields.append(QuoteField("持仓量", "\(Int(contract.openInterest)) 张"))
-        if let annualized { fields.append(QuoteField("年化", QuoteFormat.number(annualized, 1, suffix: "%"))) }
-
-        return QuoteRow(
-            id: contract.code,
-            cells: [
-                QuoteCell(
-                    shortCode(contract),
-                    tone: contract.strike == atmStrike ? .accent : .normal,
-                    strong: true
-                ),
-                QuoteCell(QuoteFormat.number(contract.premium, 4), strong: true),
-                QuoteCell(
-                    QuoteFormat.number(contract.changePct, 1, signed: true, suffix: "%"),
-                    tone: QuoteFormat.tone(contract.changePct)
-                ),
-                QuoteCell("\(days)", tone: .muted),
-                QuoteCell(QuoteFormat.number(basis, 3, signed: true), strong: true),
-                QuoteCell(QuoteFormat.number(basisRate, 1, signed: true, suffix: "%")),
-                QuoteCell(
-                    QuoteFormat.number(annualized, 1, signed: true, suffix: "%"),
-                    tone: annualized == nil ? .muted : .normal, strong: true
-                ),
-                QuoteCell(QuoteFormat.number(delta, 2), tone: .muted)
-            ],
-            detail: fields
         )
     }
 
@@ -292,22 +197,8 @@ final class OptionsSource: QuoteSource {
         return Array(result.values)
     }
 
-    private func shortCode(_ contract: OptionContract) -> String {
-        let month = contract.monthLabel.replacingOccurrences(of: "月", with: "")
-        let strike = Int((contract.strike * 1000).rounded())
-        // 除权调整合约（名称带 A）的合约乘数与标准合约不同，短代码必须保留 A 标记
-        let adjusted = contract.name.hasSuffix("A") ? "A" : ""
-        return "\(contract.isCall ? "C" : "P")\(month)-\(strike)\(adjusted)"
-    }
-
     private static func secid(for id: String) -> String? {
         guard let payload = QuoteCatalog.options.first(where: { $0.id == id }) else { return nil }
         return (payload.id.hasPrefix("15") ? "0." : "1.") + payload.id
     }
-}
-
-private enum OptionsSourceError: LocalizedError {
-    case unavailable
-
-    var errorDescription: String? { "期权行情暂未取得" }
 }

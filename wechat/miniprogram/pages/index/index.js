@@ -1,9 +1,15 @@
 const { createBoard } = require('../../lib/quoteBoard');
 const { createOptionChain } = require('../../lib/optionChain');
+const { createIndexOptionChain } = require('../../lib/indexOptionChain');
 
-function percentWidths(columns) {
-  const total = columns.reduce((sum, column) => sum + column.width, 0) || 1;
-  return columns.map(column => Math.round(column.width / total * 10000) / 100);
+// 列宽直接取 columns 里的像素宽度：窄屏放不下交给横向滚动，
+// 宽屏（如 iPad）按比例铺满，避免右侧留白
+function pixelWidths(columns, available) {
+  const widths = columns.map(column => column.width);
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  if (!(total > 0) || !(available > total)) return widths;
+  const scale = available / total;
+  return widths.map(width => Math.round(width * scale * 10) / 10);
 }
 
 function renderCell(cell, width, align, key) {
@@ -17,19 +23,20 @@ function renderCell(cell, width, align, key) {
     dot: !!cell.dot,
     note: cell.note || '',
     noteTone: cell.noteTone || 'warn',
-    width: Math.round(width * 100) / 100,
+    width: Math.round(width * 10) / 10,
     align
   };
 }
 
-// 把 section 折算成可直接渲染的视图：列宽按比例、组头按 span 合并列宽
-function buildView(section) {
-  const widths = percentWidths(section.columns);
+// 把 section 折算成可直接渲染的视图：列宽按像素、组头按 span 合并列宽
+function buildView(section, available) {
+  const widths = pixelWidths(section.columns, available);
   const columns = section.columns.map((column, index) => ({
     title: column.title,
     width: widths[index],
     align: index === 0 ? 'left' : 'right'
   }));
+  const tableWidth = Math.round(widths.reduce((sum, width) => sum + width, 0) * 10) / 10;
 
   const groups = section.groups.map(group => {
     const cells = [];
@@ -54,7 +61,7 @@ function buildView(section) {
     };
   });
 
-  return { columns, restColumns: columns.slice(1), groups };
+  return { columns, restColumns: columns.slice(1), groups, tableWidth };
 }
 
 Page({
@@ -64,6 +71,7 @@ Page({
     activeTitle: '',
     columns: [],
     restColumns: [],
+    tableWidth: 0,
     groups: [],
     statusText: '连接中',
     statusLevel: 'idle',
@@ -86,6 +94,7 @@ Page({
     this._board = createBoard({
       engine: this._engine,
       chain: createOptionChain(wx),
+      indexChain: createIndexOptionChain(wx),
       storage
     });
     this._activeId = 'futures';
@@ -97,6 +106,8 @@ Page({
     const windowInfo = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
     const topInset = capsule && capsule.bottom > 0 ? capsule.bottom + 4 : (windowInfo.statusBarHeight || 0) + 36;
     this._detailLimit = Math.floor((windowInfo.windowHeight || 600) * 0.55);
+    // 看板本身上限 760px，表格可用宽度取两者较小值
+    this._availableWidth = Math.min(windowInfo.windowWidth || 375, 760);
     this.setData({ topInset });
     this.render();
   },
@@ -106,6 +117,7 @@ Page({
     this.render();
     this.refreshFutures(false);
     this.refreshOptions();
+    this.refreshIndexOptions();
   },
 
   onHide() {
@@ -122,8 +134,10 @@ Page({
   clearTimers() {
     clearTimeout(this._futuresTimer);
     clearTimeout(this._optionsTimer);
+    clearTimeout(this._indexOptionsTimer);
     this._futuresTimer = null;
     this._optionsTimer = null;
+    this._indexOptionsTimer = null;
   },
 
   emptyText(section) {
@@ -138,7 +152,7 @@ Page({
     const active = sections.find(section => section.id === this._activeId) || sections[0];
     if (!active) return;
     this._activeSection = active;
-    const view = buildView(active);
+    const view = buildView(active, this._availableWidth);
     this.setData({
       tabs: sections.map(section => ({
         id: section.id,
@@ -148,6 +162,7 @@ Page({
       activeTitle: active.title,
       columns: view.columns,
       restColumns: view.restColumns,
+      tableWidth: view.tableWidth,
       groups: view.groups,
       statusText: active.status.text,
       statusLevel: active.status.level,
@@ -191,13 +206,30 @@ Page({
       });
   },
 
+  refreshIndexOptions() {
+    if (!this._visible) return;
+    clearTimeout(this._indexOptionsTimer);
+    this._indexOptionsTimer = null;
+    this._board.refreshIndexOptions()
+      .then(() => this.render())
+      .catch(() => this.render())
+      .then(() => {
+        if (!this._visible) return;
+        this._indexOptionsTimer = setTimeout(
+          () => this.refreshIndexOptions(),
+          this._board.indexOptionsInterval
+        );
+      });
+  },
+
   manualRefresh() {
     if (this.data.manualRefresh) return;
     this.setData({ manualRefresh: true });
     this.clearTimers();
     Promise.all([
       this._board.refreshFutures(true),
-      this._board.refreshOptions()
+      this._board.refreshOptions(),
+      this._board.refreshIndexOptions()
     ])
       .catch(() => null)
       .then(() => {
@@ -209,6 +241,10 @@ Page({
           this._board.nextFuturesDelay()
         );
         this._optionsTimer = setTimeout(() => this.refreshOptions(), this._board.optionsInterval);
+        this._indexOptionsTimer = setTimeout(
+          () => this.refreshIndexOptions(),
+          this._board.indexOptionsInterval
+        );
       });
   },
 
@@ -280,6 +316,7 @@ Page({
     this.render();
     this.refreshFutures(true);
     this.refreshOptions();
+    this.refreshIndexOptions();
   },
 
   resetFacets() {
@@ -288,6 +325,7 @@ Page({
     this.render();
     this.refreshFutures(true);
     this.refreshOptions();
+    this.refreshIndexOptions();
   },
 
   openDetails(event) {

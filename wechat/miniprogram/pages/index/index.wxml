@@ -22,45 +22,48 @@
     </view>
   </view>
 
-  <view class="table-row table-header">
-    <view class="column align-left first-column" style="width: {{columns.length ? columns[0].width : 24}}%">
-      <text class="column-title">{{columns.length ? columns[0].title : '代码'}}</text>
-      <view class="gear" hover-class="gear-pressed" bindtap="openSettings"
-        aria-role="button" aria-label="显示设置">⋯</view>
-    </view>
-    <text wx:for="{{restColumns}}" wx:key="title"
-      class="column column-title align-right" style="width: {{item.width}}%">{{item.title}}</text>
-  </view>
-
-  <scroll-view class="quote-scroll" scroll-y>
-    <view wx:if="{{!groups.length}}" class="empty">{{emptyText}}</view>
-
-    <block wx:for="{{groups}}" wx:key="id" wx:for-item="group">
-      <view class="table-row group-row">
-        <view class="column align-left first-column group-heading" style="width: {{columns[0].width}}%">
-          <text class="group-name">{{group.name}}</text>
-          <text wx:if="{{group.subtitle}}" class="group-code">{{group.subtitle}}</text>
+  <!-- 表头与数据行放在同一个横向 scroll-view 里：列宽是固定像素，放不下时整体横滚 -->
+  <scroll-view class="table-scroll" scroll-x scroll-y>
+    <view class="table" style="width: {{tableWidth}}px">
+      <view class="table-row table-header-row">
+        <view class="column align-left first-column" style="width: {{columns.length ? columns[0].width : 96}}px">
+          <text class="column-title">{{columns.length ? columns[0].title : '代码'}}</text>
+          <view class="gear" hover-class="gear-pressed" bindtap="openSettings"
+            aria-role="button" aria-label="显示设置">⋯</view>
         </view>
-        <view wx:for="{{group.cells}}" wx:key="key" wx:for-item="cell"
-          class="column align-right" style="width: {{cell.width}}%">
-          <text class="cell-text small tone-{{cell.tone}}">{{cell.text}}</text>
-        </view>
+        <text wx:for="{{restColumns}}" wx:key="title"
+          class="column column-title align-right" style="width: {{item.width}}px">{{item.title}}</text>
       </view>
 
-      <view wx:for="{{group.rows}}" wx:key="id" wx:for-item="row" class="table-row contract-row"
-        hover-class="pressed" bindtap="openDetails" data-group="{{group.id}}" data-row="{{row.id}}"
-        aria-role="button">
-        <view wx:for="{{row.cells}}" wx:key="key" wx:for-item="cell"
-          class="column align-{{cell.align}} {{index === 0 ? 'first-cell' : ''}}" style="width: {{cell.width}}%">
-          <view class="cell-line">
-            <text wx:if="{{cell.badge}}" class="code-badge">{{cell.text}}</text>
-            <text wx:else class="cell-text tone-{{cell.tone}} {{cell.strong ? 'emph' : ''}} {{cell.small ? 'small' : ''}}">{{cell.text}}</text>
-            <view wx:if="{{cell.dot}}" class="quote-warning"></view>
+      <view wx:if="{{!groups.length}}" class="empty">{{emptyText}}</view>
+
+      <block wx:for="{{groups}}" wx:key="id" wx:for-item="group">
+        <view class="table-row group-row">
+          <view class="column align-left first-column group-heading" style="width: {{columns[0].width}}px">
+            <text class="group-name">{{group.name}}</text>
+            <text wx:if="{{group.subtitle}}" class="group-code">{{group.subtitle}}</text>
           </view>
-          <text wx:if="{{cell.note}}" class="cell-note tone-{{cell.noteTone}}">{{cell.note}}</text>
+          <view wx:for="{{group.cells}}" wx:key="key" wx:for-item="cell"
+            class="column align-right" style="width: {{cell.width}}px">
+            <text class="cell-text small tone-{{cell.tone}}">{{cell.text}}</text>
+          </view>
         </view>
-      </view>
-    </block>
+
+        <view wx:for="{{group.rows}}" wx:key="id" wx:for-item="row" class="table-row contract-row"
+          hover-class="pressed" bindtap="openDetails" data-group="{{group.id}}" data-row="{{row.id}}"
+          aria-role="button">
+          <view wx:for="{{row.cells}}" wx:key="key" wx:for-item="cell"
+            class="column align-{{cell.align}} {{index === 0 ? 'first-cell' : ''}}" style="width: {{cell.width}}px">
+            <view class="cell-line">
+              <text wx:if="{{cell.badge}}" class="code-badge">{{cell.text}}</text>
+              <text wx:else class="cell-text tone-{{cell.tone}} {{cell.strong ? 'emph' : ''}} {{cell.small ? 'small' : ''}}">{{cell.text}}</text>
+              <view wx:if="{{cell.dot}}" class="quote-warning"></view>
+            </view>
+            <text wx:if="{{cell.note}}" class="cell-note tone-{{cell.noteTone}}">{{cell.note}}</text>
+          </view>
+        </view>
+      </block>
+    </view>
   </scroll-view>
 </view>
 

@@ -8,13 +8,14 @@
 
 ### HTTPS 直连
 
-`miniprogram/config.js` 的 `cloudEnv` 默认留空。直连模式用腾讯指数行情、东方财富期货行情，以及能通过 HTTPS 访问的中金所文件。请在微信公众平台的开发设置中配置所使用的 **request 合法域名**。真机和发布版按微信的域名与 HTTPS 规则请求。 [腾讯网络文档](https://indonesia.tencentcloud.com/zh/document/product/1219/61745)
+`miniprogram/config.js` 的 `cloudEnv` 默认留空。直连模式用腾讯指数行情、东方财富期货与期权行情，以及能通过 HTTPS 访问的中金所文件。请在微信公众平台的开发设置中配置所使用的 **request 合法域名**。真机和发布版按微信的域名与 HTTPS 规则请求。 [腾讯网络文档](https://indonesia.tencentcloud.com/zh/document/product/1219/61745)
 
 | 用途 | 域名 |
 | --- | --- |
 | 腾讯指数即时价 | `https://qt.gtimg.cn` |
 | 腾讯指数分时和日线 | `https://web.ifzq.gtimg.cn` |
 | 东方财富中金所和大商所报价 | `https://futsseapi.eastmoney.com` |
+| 东方财富期权链（ETF 期权、股指期权） | `https://push2.eastmoney.com` |
 | 新浪期货和指数报价 | `https://hq.sinajs.cn` |
 | 中金所挂牌参数及日行情 | `https://www.cffex.com.cn` |
 | 节假日文件及备份 | `https://fastly.jsdelivr.net`、`https://cdn.jsdelivr.net`、`https://gcore.jsdelivr.net`、`https://raw.githubusercontent.com` |

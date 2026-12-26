@@ -1,6 +1,6 @@
 import Foundation
 
-/// 股指期权适配器：中金所 IO/MO/HO 文本文件 + 腾讯指数现价，
+/// 股指期权适配器：东财 IO/MO/HO 期权链，
 /// 输出与 ETF 期权页完全同构的 QuoteSection（列定义与行口径都来自 OptionRows）。
 @MainActor
 final class IndexOptionSource: QuoteSource {
@@ -11,7 +11,7 @@ final class IndexOptionSource: QuoteSource {
 
     private(set) var interval: TimeInterval = 20
 
-    private let client = CffexOptionClient()
+    private let client = IndexOptionClient()
     private var chains: [String: IndexOptionChain] = [:]
     private var updatedAt: Date?
 
@@ -40,7 +40,12 @@ final class IndexOptionSource: QuoteSource {
                 // 中金所文件较小，但仍是同一台机器在拉，标的之间留出间隔更稳
                 if index > 0 { try? await Task.sleep(nanoseconds: 200_000_000) }
                 do {
-                    fresh[id] = try await client.fetch(product: id)
+                    let chain = try await client.fetch(product: id)
+                    fresh[id] = chain
+                    // 认沽链失败时认沽/认购+认沽视图会缺一半数据，必须在状态里可见
+                    if chain.missingPuts && settings.optionSide != .call {
+                        failures.append("\(QuoteCatalog.name(id, QuoteCatalog.indexOptions))·认沽")
+                    }
                 } catch {
                     failures.append(QuoteCatalog.name(id, QuoteCatalog.indexOptions))
                     NSLog("股指期权行情获取失败 %@: %@", id, String(describing: error))
